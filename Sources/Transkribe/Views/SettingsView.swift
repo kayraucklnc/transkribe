@@ -29,24 +29,8 @@ private struct TranscriptionSettingsTab: View {
                 Section(title: "Languages you speak") {
                     LanguagePicker(selection: $model.settings.languages)
                 }
-                Section(title: "How Transkribe listens") {
-                    QualityPicker(quality: $model.settings.quality, languages: model.settings.languages)
-                }
-                Section(title: "Live transcription") {
-                    Toggle("Faster live text (uses more CPU)", isOn: $model.copilotSettings.fastLiveWindow)
-                        .toggleStyle(.switch)
-                }
-                Section(title: "Background improvement") {
-                    Toggle(isOn: $model.settings.enhanceWhenIdle) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Make transcripts even better while you're away")
-                            Text("When your Mac is idle and plugged in, recent conversations are quietly redone at the highest quality.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .toggleStyle(.switch)
-                    .disabled(model.settings.quality == .best)
+                Section(title: "Audio on this Mac") {
+                    AudioStorage()
                 }
                 Button("Show Welcome Tour Again") {
                     model.settings.completedOnboarding = false
@@ -54,6 +38,32 @@ private struct TranscriptionSettingsTab: View {
                 .buttonStyle(.link)
             }
             .padding(24)
+        }
+    }
+}
+
+/// How much space recordings take, and a way to let go of all of them while keeping the text.
+private struct AudioStorage: View {
+    @Environment(AppModel.self) private var model
+    @State private var size: Int64?
+
+    var body: some View {
+        let count = model.conversationsWithAudio.count
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(count == 0 ? "No recordings kept" : "\(count) recording\(count == 1 ? "" : "s")\(size.map { " · " + $0.formatted(.byteCount(style: .file)) } ?? "")")
+                Text("Deleting the audio keeps the text, times, speakers and summaries.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Delete All Audio…", role: .destructive) { model.askToDeleteAudio(of: model.conversationsWithAudio) }
+                .disabled(count == 0)
+        }
+        .audioDeletionDialog()
+        .task(id: count) {
+            let store = model.store, transcripts = model.transcripts.filter(\.hasAudio)
+            size = await Task.detached { transcripts.reduce(0) { $0 + store.audioSize(of: $1) } }.value
         }
     }
 }
@@ -333,7 +343,7 @@ private struct DictationSettingsTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 Section(title: "Speak anywhere") {
-                    Text("Press the shortcut in any app, talk, then press Return. What you said is typed where your cursor is, or copied if there's nowhere to type.")
+                    Text("Press the shortcut in any app, and talk. Each sentence is typed where your cursor is while you go on; press Return when you're done. If there's nowhere to type, your words are copied.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     HStack {
@@ -348,16 +358,6 @@ private struct DictationSettingsTab: View {
                             .foregroundStyle(.orange)
                     }
                     Button("Try It Now") { dictation.start() }
-                }
-                Section(title: "Speed") {
-                    Picker("Speed", selection: $dictation.speed) {
-                        ForEach(DictationSpeed.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    Text(dictation.speed.detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 Section(title: "Typing for you") {
                     if isTrusted {

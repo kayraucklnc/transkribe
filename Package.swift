@@ -9,14 +9,12 @@ let package = Package(
         .executable(name: "transkribe-mcp", targets: ["TranskribeMCP"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "1.1.0"),
         .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.17.5"),
     ],
     targets: [
         .target(
             name: "TranskribeCore",
             dependencies: [
-                .product(name: "WhisperKit", package: "WhisperKit"),
                 .product(name: "FluidAudio", package: "FluidAudio"),
             ],
             resources: [.copy("Copilot/Intents/Resources/intents.example.json")],

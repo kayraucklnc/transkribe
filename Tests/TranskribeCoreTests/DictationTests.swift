@@ -2,48 +2,6 @@ import Foundation
 import Testing
 @testable import TranskribeCore
 
-@Suite struct DictationTextTests {
-    @Test func joinsSegmentsIntoOneCleanString() {
-        let segments = [
-            RawSegment(start: 0, end: 2, text: "  Merhaba,  nasılsın? "),
-            RawSegment(start: 2, end: 4, text: "Yarın görüşelim."),
-        ]
-        #expect(DictationText.finalize(segments, vocabulary: []) == "Merhaba, nasılsın? Yarın görüşelim.")
-    }
-
-    @Test func dropsHallucinationsAndLoops() {
-        let segments = [
-            RawSegment(start: 0, end: 2, text: "Send the report today."),
-            RawSegment(start: 2, end: 4, text: "Thank you for watching!"),
-        ]
-        #expect(DictationText.finalize(segments, vocabulary: []) == "Send the report today.")
-        #expect(DictationText.finalize([RawSegment(start: 0, end: 1, text: "Thank you.")], vocabulary: []) == "")
-    }
-
-    @Test func appliesVocabulary() {
-        let segments = [RawSegment(start: 0, end: 2, text: "Talk to Kayrah about Transcribe")]
-        #expect(DictationText.finalize(segments, vocabulary: ["Kayra", "Transkribe"]) == "Talk to Kayra about Transkribe")
-    }
-
-    @Test func emptyWhenNothingWasSaid() {
-        #expect(DictationText.finalize([], vocabulary: []) == "")
-        #expect(DictationText.finalize([RawSegment(start: 0, end: 1, text: " ... ")], vocabulary: []) == "")
-    }
-}
-
-@Suite struct DictationSpeedTests {
-    @Test func fastUsesTheBuiltInRecognizerOnlyWhenItKnowsEveryLanguage() {
-        #expect(DictationSpeed.fast.quality(for: ["en", "it"]) == .instant)
-        #expect(DictationSpeed.fast.quality(for: ["en", "tr"]) == .balanced)
-        #expect(DictationSpeed.fast.quality(for: []) == .balanced)
-    }
-
-    @Test func balancedAndAccurateMapToWhisper() {
-        #expect(DictationSpeed.balanced.quality(for: ["en"]) == .balanced)
-        #expect(DictationSpeed.accurate.quality(for: ["tr"]) == .best)
-    }
-}
-
 @Suite struct PasteTargetTests {
     @Test func textRolesAreEditable() {
         for role in ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"] {
@@ -105,26 +63,5 @@ import Testing
         let combo = KeyCombo(keyCode: 2, modifiers: KeyCombo.control | KeyCombo.option, character: "d")
         let decoded = try JSONDecoder().decode(KeyCombo.self, from: JSONEncoder().encode(combo))
         #expect(decoded == combo)
-    }
-}
-
-@Suite struct DictationAudioTests {
-    private func tone(_ seconds: Double, amplitude: Float) -> [Float] {
-        (0..<Int(seconds * 16_000)).map { amplitude * sin(Float($0) * 0.2) }
-    }
-
-    @Test func trimsSilenceAroundSpeechKeepingAMargin() {
-        let samples = tone(2, amplitude: 0) + tone(1, amplitude: 0.3) + tone(3, amplitude: 0.001)
-        let trimmed = DictationAudio.trimmed(samples)
-        #expect(abs(Double(trimmed.count) / 16_000 - 1.5) < 0.1)
-    }
-
-    @Test func keepsEverythingWhenItIsAllSpeech() {
-        let samples = tone(1, amplitude: 0.3)
-        #expect(DictationAudio.trimmed(samples).count == samples.count)
-    }
-
-    @Test func silenceTrimsToNothing() {
-        #expect(DictationAudio.trimmed(tone(2, amplitude: 0.0005)).isEmpty)
     }
 }

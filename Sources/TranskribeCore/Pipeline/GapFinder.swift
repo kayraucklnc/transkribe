@@ -10,7 +10,7 @@ public enum GapFinder {
     /// Retry clips are joined across pauses shorter than this, so a dropped stretch is redone with
     /// its context instead of as many one-second scraps.
     static let joinWithin: TimeInterval = 2.5
-    /// One Whisper window, so a retry clip is decoded in a single pass.
+    /// Longer retries are split, so each has enough context without taking long.
     static let longestRetry: TimeInterval = 28
 
     /// Speech with no text under it. A line without words (the recognizer gave up on that
@@ -50,7 +50,7 @@ public enum GapFinder {
 
     /// What a recognizer returned for a clip of `duration` seconds, made safe to use: lines without
     /// words are dropped (they'd hide speech from the retry) and times are kept inside the clip
-    /// (Whisper's VAD chunking sometimes reports a line past the end of what it was given).
+    /// (recognizers sometimes report a line past the end of what they were given).
     public static func cleaned(_ segments: [RawSegment], duration: TimeInterval) -> [RawSegment] {
         segments.compactMap { segment in
             guard !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

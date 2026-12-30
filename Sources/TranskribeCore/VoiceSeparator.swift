@@ -36,7 +36,8 @@ public enum VoiceSeparator {
     }
 
     /// The call cut along the speaker model's turns into windows of about `windowLength`.
-    public static func windows(for turns: [SpeakerTurn]) -> [Window] {
+    /// `isGrowing` cuts from the start of each turn, so the windows of someone still talking stay put.
+    public static func windows(for turns: [SpeakerTurn], isGrowing: Bool = false) -> [Window] {
         let edges = Set(turns.flatMap { [$0.start, $0.end] }).sorted()
         var pieces: [Window] = []
         for (start, end) in zip(edges, edges.dropFirst()) where end > start {
@@ -52,7 +53,7 @@ public enum VoiceSeparator {
         return pieces.flatMap { piece -> [Window] in
             guard piece.slots.count == 1 else { return [piece] }
             let count = max(1, Int((piece.duration / windowLength).rounded()))
-            let step = piece.duration / Double(count)
+            let step = isGrowing ? windowLength : piece.duration / Double(count)
             return (0..<count).map { index in
                 Window(start: piece.start + Double(index) * step,
                        end: index == count - 1 ? piece.end : piece.start + Double(index + 1) * step,

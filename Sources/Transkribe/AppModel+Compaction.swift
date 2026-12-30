@@ -13,7 +13,7 @@ extension AppModel {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(self?.nextToCompact() == nil ? 60 : 5))
                 guard let self, self.settings.completedOnboarding, !self.isRecording, self.queueTask == nil,
-                      self.enhancingID == nil, self.activity.isEmpty,
+                      self.activity.isEmpty,
                       ResourceGovernor.currentPauseReason() == nil,
                       let next = self.nextToCompact()
                 else { continue }
@@ -26,17 +26,11 @@ extension AppModel {
         transcripts.first { isSettled($0) && !compactionChecked.contains($0.id) }
     }
 
-    /// Whether this conversation's audio has done its work: no pass at a better quality is still
-    /// coming (it would want the original), nothing is running on it, and it isn't open in the player.
+    /// Whether this conversation's audio has done its work: nothing is running on it, and it isn't
+    /// open in the player.
     func isSettled(_ transcript: Transcript) -> Bool {
-        guard transcript.status == .done, transcript.upgradeQuality == nil,
-              transcript.id != selection, transcript.id != liveRecordingID,
-              transcript.id != transcribingID, transcript.id != enhancingID
-        else { return false }
-        // Mirrors the idle pass in `startEnhancing`: it redoes these at Best later.
-        let owesIdlePass = settings.enhanceWhenIdle && settings.quality != .best
-            && (transcript.quality ?? .balanced) != .best && !transcript.segments.isEmpty
-        return !owesIdlePass
+        transcript.status == .done && transcript.hasAudio && transcript.id != selection
+            && transcript.id != liveRecordingID && transcript.id != transcribingID
     }
 
     private func compact(_ transcript: Transcript) async {
@@ -54,6 +48,11 @@ extension AppModel {
             } catch {
                 Self.compactionLog.error("Left \(track.fileName, privacy: .public) as it was: \(error.localizedDescription, privacy: .public)")
             }
+        }
+        if let current = self.transcript(id), !current.hasAudio {
+            // The user deleted the audio meanwhile: a compact copy must not survive that.
+            try? store.deleteAudio(of: current)
+            return
         }
         if !renamed.isEmpty, !pointTracks(of: id, at: renamed) {
             // Keep the originals: the conversation still points at them.

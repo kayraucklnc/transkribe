@@ -18,7 +18,7 @@ final class MCPServerController {
     init(model: AppModel, keychain: KeychainStore = KeychainStore()) {
         self.model = model
         self.keychain = keychain
-        hasToken = keychain.get(account: Self.tokenAccount) != nil
+        hasToken = keychain.contains(account: Self.tokenAccount)
         model.copilotSettingsChanged = { [weak self] in self?.configure() }
         configure()
     }

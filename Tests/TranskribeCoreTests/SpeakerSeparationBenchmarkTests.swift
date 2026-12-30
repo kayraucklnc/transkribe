@@ -161,7 +161,7 @@ struct SpeakerSeparationBenchmarkTests {
     }
 
     static func embedder() async throws -> DiarizerManager {
-        let directory = TranscriptionEngine.defaultModelsDirectory.appendingPathComponent("FluidAudio", isDirectory: true)
+        let directory = ModelFiles.directory.appendingPathComponent("FluidAudio", isDirectory: true)
         let manager = DiarizerManager()
         manager.initialize(models: try await DiarizerModels.downloadIfNeeded(to: directory))
         return manager

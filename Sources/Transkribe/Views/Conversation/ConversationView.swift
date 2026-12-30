@@ -50,7 +50,7 @@ struct ConversationView: View {
                         Group {
                             if isLive {
                                 LiveRecordingBar()
-                            } else if !transcript.tracks.isEmpty {
+                            } else if transcript.hasAudio {
                                 PlayerCapsule(transcript: transcript)
                             }
                         }
@@ -78,6 +78,9 @@ struct ConversationView: View {
         .onChange(of: isLive) { _, live in
             guard !live else { return }
             Task { await player.reload(transcript, store: model.store) }
+        }
+        .onChange(of: transcript.hasAudio) { _, hasAudio in
+            if !hasAudio { player.stop() }
         }
         .focusable()
         .focusEffectDisabled()
@@ -151,10 +154,12 @@ struct ConversationView: View {
                 }
                 Section {
                     Button("Transcribe Again") { model.transcribeAgain(transcript.id) }
-                        .disabled(model.activity[transcript.id] != nil)
+                        .disabled(model.activity[transcript.id] != nil || !transcript.hasAudio)
                     Button("Show in Finder") { model.revealInFinder(transcript.id) }
                 }
                 Section {
+                    Button("Delete Audio, Keep Text…") { model.askToDeleteAudio(of: [transcript.id]) }
+                        .disabled(!model.canDeleteAudio(transcript))
                     Button("Delete", role: .destructive) { model.delete(transcript.id) }
                 }
             } label: {

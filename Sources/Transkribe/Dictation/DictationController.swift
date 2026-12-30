@@ -26,11 +26,13 @@ final class DictationController {
     private(set) var levels: [Double] = Array(repeating: 0, count: DictationController.historyLength)
     /// Shown briefly below the pill the first few times.
     private(set) var showsHint = false
-    /// A rough transcript of what's been said so far, updated while listening.
+    /// What's been said so far and won't change.
     private(set) var preview = ""
-    private var previewTask: Task<Void, Never>?
-    /// What the chosen model is doing before it can listen (downloading or loading), if anything.
-    private(set) var setup: TranscriptionEngine.Preparation?
+    /// The newest words, which may still change.
+    private(set) var pendingPreview = ""
+    private var take: LiveTake?
+    /// What the model is doing before it can listen (downloading or loading), if anything.
+    private(set) var setup: SpeechPreparation?
     var setupProgress: Double? {
         if case .downloading(let fraction) = setup { return fraction }
         return nil
@@ -39,13 +41,6 @@ final class DictationController {
         if case .loading = setup { return true }
         return false
     }
-    /// The faster model was used this time because the chosen one is still downloading.
-    private(set) var usedFallback = false
-
-    var speed: DictationSpeed {
-        didSet { UserDefaults.standard.set(speed.rawValue, forKey: Self.speedKey) }
-    }
-
     /// Any key combination the user records; nil turns the shortcut off.
     var shortcut: KeyCombo? {
         didSet {
@@ -62,29 +57,21 @@ final class DictationController {
     private(set) var shortcutIsAvailable = true
 
     static let historyLength = 24
-    private static let speedKey = "dictationSpeed"
     private static let shortcutKey = "dictationKeyCombo"
     private static let usesKey = "dictationUses"
     private static let holdThreshold: TimeInterval = 0.6
-    private static let transcriptionTimeout: Duration = .seconds(90)
     private var startedAt = Date.distantPast
-    private static let minimumSamples = Int(PCMStore.sampleRate * 0.3)
     private static let maximumDuration: Duration = .seconds(600)
 
     private unowned let model: AppModel
     private let panel = DictationPanelHost()
     private var capture: DictationCapture?
-    private var engine: (key: String, engine: any SpeechEngine)?
-    private var prepareTask: Task<Void, Error>?
-    private var engineReady = false
     private var workTask: Task<Void, Never>?
-    private var releaseTask: Task<Void, Never>?
     private var shortcutToken: UInt32?
     private var sessionTokens: [UInt32] = []
 
     init(model: AppModel) {
         self.model = model
-        speed = UserDefaults.standard.string(forKey: Self.speedKey).flatMap(DictationSpeed.init) ?? .balanced
         shortcut = Self.savedShortcut()
     }
 
@@ -134,30 +121,22 @@ final class DictationController {
         if phase == .listening, Date().timeIntervalSince(startedAt) > Self.holdThreshold { finish() }
     }
 
-    /// Preloads the dictation model in the background so the first take is instant.
-    /// Waits for the app's own model first: when dictation uses the same setup it shares that
-    /// model instead of loading a second copy.
-    func warmUp() {
-        Task {
-            for _ in 0..<60 where model.modelPreparation != .ready {
-                try? await Task.sleep(for: .seconds(2))
-            }
-            guard phase == .hidden else { return }
-            prepareEngine()
-        }
-    }
-
     func start() {
         // The microphone is already in use by the recording; don't fight over it.
         guard !model.isRecording else { return NSSound.beep() }
         workTask?.cancel()
-        releaseTask?.cancel()
         levels = Array(repeating: 0, count: Self.historyLength)
         let uses = UserDefaults.standard.integer(forKey: Self.usesKey)
         showsHint = uses < 5
         UserDefaults.standard.set(uses + 1, forKey: Self.usesKey)
         phase = .listening
         preview = ""
+        pendingPreview = ""
+        let take = LiveTake(vocabulary: model.settings.vocabulary) { [weak self] settled, pending in
+            self?.preview = settled
+            self?.pendingPreview = pending
+        }
+        self.take = take
         startedAt = Date()
         panel.show(controller: self)
         claimSessionKeys()
@@ -168,16 +147,19 @@ final class DictationController {
             do {
                 try await RecordingSession.requestPermissions(for: .microphone)
                 guard phase == .listening else { return }
-                try capture.start { [weak self] rms in
+                try capture.start(onLevel: { [weak self] rms in
                     let level = DictationLevel.normalized(rms: rms)
                     Task { @MainActor in self?.push(level) }
-                }
-                prepareEngine()
-                startPreview(capture)
+                }, onSamples: take.listener)
+                take.attach(try await prepare())
                 try await Task.sleep(for: Self.maximumDuration)
                 if phase == .listening { finish() }
             } catch is CancellationError {
             } catch {
+                // Finished or cancelled meanwhile: that path reports its own result.
+                guard phase == .listening, self.capture === capture else { return }
+                capture.stop()
+                take.cancel()
                 end(.failed(error.localizedDescription))
             }
             if showsHint {
@@ -188,30 +170,17 @@ final class DictationController {
     }
 
     func finish() {
-        guard phase == .listening else { return }
-        previewTask?.cancel()
+        guard phase == .listening, let take else { return }
         claimEscapeOnly()
         showsHint = false
         phase = .transcribing
-        let samples = capture?.stop() ?? []
+        capture?.stop()
         capture = nil
         workTask?.cancel()
-        let speech = DictationAudio.trimmed(samples)
-        guard speech.count >= Self.minimumSamples else {
-            end(.nothingHeard)
-            return
-        }
-        let vocabulary = model.settings.vocabulary
         workTask = Task {
             do {
-                let engine = try await readyEngine()
-                let output = try await withTimeout(Self.transcriptionTimeout) {
-                    try await engine.transcribe(samples: speech) { _ in }
-                }
-                let text = DictationText.finalize(output.segments, vocabulary: vocabulary)
-                guard !text.isEmpty else { return end(.nothingHeard) }
-                let result = await TextInserter.insert(text)
-                end(result == .pasted ? .pasted : .copied)
+                take.attach(try await prepare())
+                end(try await take.finish())
             } catch is CancellationError {
             } catch {
                 end(.failed(error.localizedDescription))
@@ -220,9 +189,9 @@ final class DictationController {
     }
 
     func cancel() {
-        previewTask?.cancel()
+        take?.cancel()
         releaseSessionKeys()
-        _ = capture?.stop()
+        capture?.stop()
         capture = nil
         workTask?.cancel()
         hide()
@@ -230,22 +199,10 @@ final class DictationController {
 
     // MARK: - Helpers
 
-    /// Every second or so, transcribes the last 20 s heard so the words show up as you talk.
-    /// Only once the model is ready, one pass at a time, so it never slows the final result.
-    private func startPreview(_ capture: DictationCapture) {
-        previewTask?.cancel()
-        previewTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(900))
-                guard let self, self.phase == .listening, self.engineReady else { continue }
-                let engine = self.prepareEngine()
-                let audio = DictationAudio.trimmed(capture.snapshot(lastSeconds: 20))
-                guard audio.count > Int(PCMStore.sampleRate * 0.6),
-                      let output = try? await engine.transcribe(samples: audio, onSegments: { _ in }),
-                      !Task.isCancelled, self.phase == .listening else { continue }
-                let text = DictationText.finalize(output.segments, vocabulary: [])
-                if !text.isEmpty { self.preview = text }
-            }
+    private func prepare() async throws -> TinyASRKit {
+        defer { setup = nil }
+        return try await model.speech.prepare(languages: model.engine.languages) { [weak self] state in
+            Task { @MainActor in self?.setup = state == .ready ? nil : state }
         }
     }
 
@@ -266,7 +223,6 @@ final class DictationController {
             guard !Task.isCancelled else { return }
             hide()
         }
-        scheduleRelease()
     }
 
     private func hide() {
@@ -296,85 +252,5 @@ final class DictationController {
     private func releaseSessionKeys() {
         sessionTokens.forEach { HotKeys.shared.unregister($0) }
         sessionTokens = []
-    }
-
-    /// Reuses the app's engine when it's the same setup and idle; otherwise keeps a separate one
-    /// so dictation never waits behind a long transcription.
-    @discardableResult
-    private func prepareEngine() -> any SpeechEngine {
-        let settings = model.settings
-        let quality = speed.quality(for: settings.languages)
-        // Share the app's engine only once it's fully loaded; otherwise dictation keeps its own.
-        if quality == settings.quality, model.modelPreparation == .ready, !model.isTranscribingSomething {
-            engine = nil
-            prepareTask = nil
-            engineReady = true
-            return model.engine
-        }
-        let key = "\(quality.rawValue)|\(settings.languages)|\(settings.vocabulary)"
-        if let engine, engine.key == key { return engine.engine }
-        // Short takes don't need the separate European model; Whisper alone is quicker to load and answer.
-        let fresh = AppModel.makeEngine(settings: settings, quality: quality, european: nil, usesNeuralEngine: false)
-        engine = (key, fresh)
-        engineReady = false
-        prepareTask = Task { [weak self] in
-            try await fresh.prepare { state in
-                Task { @MainActor in self?.setup = state }
-            }
-            await MainActor.run {
-                self?.engineReady = true
-                self?.setup = nil
-            }
-        }
-        return fresh
-    }
-
-    /// The chosen engine if it's ready. If it's still downloading (first use of a new speed),
-    /// the app's own model answers now when it's ready, and the download carries on.
-    private func readyEngine() async throws -> any SpeechEngine {
-        let chosen = prepareEngine()
-        usedFallback = false
-        guard !engineReady else { return chosen }
-        if setupProgress != nil, model.modelPreparation == .ready, !model.isTranscribingSomething {
-            usedFallback = true
-            return model.engine
-        }
-        do {
-            try await prepareTask?.value
-        } catch {
-            engine = nil
-            prepareTask = nil
-            setup = nil
-            throw error
-        }
-        return chosen
-    }
-
-    /// A separate model is a lot of memory: let it go after a few quiet minutes.
-    private func scheduleRelease() {
-        releaseTask?.cancel()
-        releaseTask = Task {
-            try? await Task.sleep(for: .seconds(900))
-            guard !Task.isCancelled, phase == .hidden else { return }
-            engine = nil
-            prepareTask = nil
-        }
-    }
-}
-
-struct DictationTimeout: LocalizedError {
-    var errorDescription: String? { "That took too long. Try again." }
-}
-
-/// Runs `work`, giving up after `limit`.
-private func withTimeout<T: Sendable>(_ limit: Duration, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
-        group.addTask { try await work() }
-        group.addTask {
-            try await Task.sleep(for: limit)
-            throw DictationTimeout()
-        }
-        defer { group.cancelAll() }
-        return try await group.next()!
     }
 }

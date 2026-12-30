@@ -5,6 +5,7 @@ import TranskribeCore
 struct PlayerCapsule: View {
     let transcript: Transcript
     @Environment(PlayerController.self) private var player
+    @Environment(AppModel.self) private var model
     @State private var scrubTime: TimeInterval?
 
     var body: some View {
@@ -50,6 +51,10 @@ struct PlayerCapsule: View {
             }
             .buttonStyle(.plain)
             .help("Playback speed")
+
+            if model.canDeleteAudio(transcript) {
+                iconButton("trash", help: "Delete the audio, keep the text") { model.askToDeleteAudio(of: [transcript.id]) }
+            }
         }
         .font(.callout.monospacedDigit())
         .foregroundStyle(.secondary)

@@ -1,5 +1,5 @@
 {
-  "originHash" : "c832264c36c2a4caf1e215226d4893aca42c516fda00e61d9bb2ec7bdb601f77",
+  "originHash" : "9104850fe69636a9e6c9ec1c79caa8cd55c52850ddd614dc60ebc33aab5947b9",
   "pins" : [
     {
       "identity" : "fluidaudio",
@@ -8,24 +8,6 @@
       "state" : {
         "revision" : "0b1f46289fe27d95b5e66ad8be46e64f5ee02ae7",
         "version" : "0.17.5"
-      }
-    },
-    {
-      "identity" : "swift-argument-parser",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/apple/swift-argument-parser.git",
-      "state" : {
-        "revision" : "6a52f3251125d74daf04fcbd5e6f08a75d074382",
-        "version" : "1.8.2"
-      }
-    },
-    {
-      "identity" : "whisperkit",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/argmaxinc/WhisperKit.git",
-      "state" : {
-        "revision" : "1e2a163736dfa5a198e637ae44c114e1c6d5cc2d",
-        "version" : "1.1.0"
       }
     }
   ],

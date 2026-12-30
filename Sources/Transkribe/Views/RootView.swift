@@ -79,6 +79,7 @@ struct RootView: View {
         .onPasteCommand(of: FileImport.acceptedTypes) { providers in
             _ = FileImport.handle(providers, model: model)
         }
+        .audioDeletionDialog()
         .alert(
             "Something went wrong",
             isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } }),

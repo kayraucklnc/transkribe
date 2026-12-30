@@ -146,6 +146,8 @@ struct RowMenu: View {
         Button("Copy Transcript") { model.copyText(of: transcript.id) }
         Button("Show in Finder") { model.revealInFinder(transcript.id) }
         Divider()
+        Button("Delete Audio, Keep Text…") { model.askToDeleteAudio(of: [transcript.id]) }
+            .disabled(!model.canDeleteAudio(transcript))
         Button("Delete", role: .destructive) { model.delete(transcript.id) }
     }
 }
@@ -156,7 +158,7 @@ struct StatusBadge: View {
 
     var body: some View {
         switch activity {
-        case .live?:
+        case .live?, .gettingReady?:
             Text("LIVE")
                 .font(.system(size: 9.5, weight: .bold))
                 .foregroundStyle(.white)

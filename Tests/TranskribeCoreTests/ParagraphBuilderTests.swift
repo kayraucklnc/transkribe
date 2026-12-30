@@ -12,6 +12,21 @@ import Testing
         #expect(paragraphs[0].start == 0)
     }
 
+    /// One person talking on: every sentence gets its own message and time, not one block of text.
+    @Test func sentencesStandOnTheirOwn() {
+        let paragraphs = ParagraphBuilder.paragraphs(from: [
+            Segment(start: 0, end: 3, text: "Yeni projeyi bugün konuşacağız.", speaker: 1),
+            Segment(start: 3.2, end: 6.5, text: "Önce takvime bakalım.", speaker: 1),
+            Segment(start: 6.8, end: 7.2, text: "Tamam.", speaker: 1),
+            Segment(start: 7.4, end: 8, text: "Olur.", speaker: 1),
+            Segment(start: 8.2, end: 11, text: "Müşteri bizden cevap", speaker: 1),
+            Segment(start: 11.9, end: 13, text: "bekliyor.", speaker: 1),
+        ])
+        #expect(paragraphs.map(\.text) == ["Yeni projeyi bugün konuşacağız.", "Önce takvime bakalım.",
+                                           "Tamam. Olur. Müşteri bizden cevap bekliyor."])
+        #expect(paragraphs.map(\.start) == [0, 3.2, 6.8])
+    }
+
     @Test func breaksOnLongPauses() {
         let paragraphs = ParagraphBuilder.paragraphs(from: [
             Segment(start: 0, end: 2, text: "Before the pause."),

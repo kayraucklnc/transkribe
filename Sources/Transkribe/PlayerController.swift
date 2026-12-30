@@ -34,6 +34,7 @@ final class PlayerController {
         currentTime = 0
         duration = transcript.duration
         let composition = AVMutableComposition()
+        guard transcript.hasAudio else { return player.replaceCurrentItem(with: nil) }
         for track in transcript.tracks {
             let asset = AVURLAsset(url: store.audioURL(for: transcript, track: track))
             guard let source = try? await asset.loadTracks(withMediaType: .audio).first,
@@ -53,6 +54,7 @@ final class PlayerController {
     }
 
     func togglePlayback() {
+        guard player.currentItem != nil else { return }
         if isPlaying {
             player.pause()
         } else {
@@ -62,6 +64,7 @@ final class PlayerController {
     }
 
     func play(from time: TimeInterval) {
+        guard player.currentItem != nil else { return }
         seek(to: time)
         player.playImmediately(atRate: rate)
     }

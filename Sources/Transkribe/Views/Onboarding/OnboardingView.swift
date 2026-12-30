@@ -11,7 +11,7 @@ struct OnboardingView: View {
     @State private var forward = true
 
     enum Step: Int, CaseIterable {
-        case welcome, languages, quality, words, permissions, dictation, ready
+        case welcome, languages, words, permissions, dictation, ready
     }
 
     var body: some View {
@@ -28,7 +28,6 @@ struct OnboardingView: View {
                     switch step {
                     case .welcome: welcome
                     case .languages: languages
-                    case .quality: quality
                     case .words: words
                     case .permissions: PermissionsStep()
                     case .dictation: DictationStep()
@@ -119,27 +118,6 @@ struct OnboardingView: View {
         }
     }
 
-    private var quality: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Heading(title: "How should Transkribe listen?", subtitle: "You can switch later in Settings.")
-            QualityPicker(quality: $draft.quality, languages: draft.languages)
-            Toggle(isOn: $draft.enhanceWhenIdle) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Make transcripts even better while you're away").font(.callout.weight(.semibold))
-                    Text(draft.quality == .best
-                         ? "Already at the best quality."
-                         : "When your Mac is idle and plugged in, Transkribe quietly redoes recent conversations at the highest quality\(draft.quality == .best ? "" : " (downloads about \(String(format: "%.1f", Double(EngineCatalog.downloadSize(for: .best, languages: draft.languages)) / 1_000)) GB once)").")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .toggleStyle(.switch)
-            .disabled(draft.quality == .best)
-            .padding(14)
-            .background(Theme.card.opacity(0.7), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
-    }
-
     private var words: some View {
         VStack(alignment: .leading, spacing: 22) {
             Heading(title: "Any names or words we should know?",
@@ -173,9 +151,6 @@ struct OnboardingView: View {
 
     private func advance() {
         switch step {
-        case .languages:
-            draft.quality = EngineCatalog.recommendedQuality(for: draft.languages)
-            go(to: .quality)
         case .dictation:
             // Settle the setup now so downloads start while the last screen shows.
             var settings = draft
@@ -345,7 +320,7 @@ private struct ReadyStep: View {
     private var title: String {
         switch model.modelPreparation {
         case .downloading?: "Downloading the speech model"
-        case .loading(true)?: "Tuning it for your Mac"
+        case .loading?: "Loading the speech model"
         default: "Getting things ready"
         }
     }
@@ -354,8 +329,6 @@ private struct ReadyStep: View {
         switch model.modelPreparation {
         case .downloading(let fraction)?:
             "\(fraction.formatted(.percent.precision(.fractionLength(0)))) · It runs entirely on this Mac, so it's downloaded once."
-        case .loading(true)?:
-            "macOS optimizes the model for your Mac's chip. This takes a few minutes, only the first time."
         default:
             "Almost there."
         }

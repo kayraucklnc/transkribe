@@ -1,6 +1,6 @@
 import Foundation
 
-/// Removes Whisper's runaway repetition loops ("olununununun…", "thank you. thank you. …")
+/// Removes a recognizer's runaway repetition loops ("olununununun…", "thank you. thank you. …")
 /// while leaving natural repetition ("no no no", "hahaha") alone.
 public enum RepetitionFilter {
     /// A chunk of 2–40 characters repeated four or more times in a row.
@@ -20,7 +20,7 @@ public enum RepetitionFilter {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// True when Whisper got stuck repeating itself, so the passage should be transcribed again.
+    /// True when the recognizer got stuck repeating itself.
     public static func isLoop(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 12 else { return false }
@@ -35,7 +35,7 @@ public enum RepetitionFilter {
         var result: [Word] = []
         var runCount = 0
         for word in words {
-            // Whisper marks a change of speaker inside a line with a subtitle dash ("-Evet.").
+            // Some recognizers mark a change of speaker inside a line with a subtitle dash ("-Evet.").
             let core = word.text.trimmingCharacters(in: .whitespaces)
                 .replacingOccurrences(of: #"^[-–—]+"#, with: "", options: .regularExpression)
             if core.count >= 4, core.allSatisfy({ $0 == "." || $0 == "…" }) { continue }

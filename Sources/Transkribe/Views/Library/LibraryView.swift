@@ -65,8 +65,16 @@ struct LibraryView: View {
                             .padding(.top, 14)
                     }
                     if model.transcripts.count > 1 {
-                        SectionTitle("All Conversations")
-                            .padding(.top, 44)
+                        HStack(alignment: .firstTextBaseline) {
+                            SectionTitle("All Conversations")
+                            Spacer()
+                            if !model.conversationsWithAudio.isEmpty {
+                                Button("Delete All Audio…") { model.askToDeleteAudio(of: model.conversationsWithAudio) }
+                                    .buttonStyle(.link)
+                                    .help("Delete every recording and keep the text")
+                            }
+                        }
+                        .padding(.top, 44)
                         VStack(alignment: .leading, spacing: 22) {
                             ForEach(DateSection.group(model.transcripts), id: \.title) { section in
                                 ConversationGroup(title: section.title, transcripts: section.transcripts)

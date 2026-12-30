@@ -44,7 +44,6 @@ import Testing
         let old = try JSONDecoder().decode(CopilotSettings.self,
             from: Data(#"{"fastLiveWindow":true}"#.utf8))
         #expect(old.decisionModel == .haiku)
-        #expect(old.fastLiveWindow)
         let null = try JSONDecoder().decode(CopilotSettings.self,
             from: Data(#"{"decisionModel":null}"#.utf8))
         #expect(null.decisionModel == .haiku)
@@ -54,7 +53,6 @@ import Testing
         settings.decisionModel = .openRouter(.jev)
         settings.save(to: defaults)
         #expect(CopilotSettings.load(from: defaults).decisionModel == .openRouter(.jev))
-        #expect(CopilotSettings.load(from: defaults).fastLiveWindow)
         #expect(!CopilotSettings.load(from: defaults).askWhileLive)
     }
 
@@ -67,7 +65,6 @@ import Testing
         ])
         let settings = try JSONDecoder().decode(CopilotSettings.self, from: data)
         #expect(settings.decisionModel == .haiku)
-        #expect(settings.fastLiveWindow)
         #expect(settings.intents)
     }
 
@@ -75,7 +72,6 @@ import Testing
     func missingFlagsDecodeToDefaults(_ json: String) throws {
         let settings = try JSONDecoder().decode(CopilotSettings.self, from: Data(json.utf8))
         #expect(settings == .default)
-        #expect(!settings.fastLiveWindow)
     }
 
     @Test func mcpShowsLiveAskWithoutEnablingTypedQuestions() {
@@ -89,7 +85,6 @@ import Testing
     @Test func webhookDefaultsOffAndPersistsOnlyTheURL() throws {
         let old = try JSONDecoder().decode(CopilotSettings.self, from: Data(#"{"fastLiveWindow":true}"#.utf8))
         #expect(old.webhook == nil)
-        #expect(old.fastLiveWindow)
         let null = try JSONDecoder().decode(CopilotSettings.self, from: Data(#"{"webhook":null}"#.utf8))
         #expect(null == .default)
         let defaults = Fixtures.temporaryDefaults()
@@ -99,7 +94,7 @@ import Testing
         let data = try #require(defaults.data(forKey: "copilotSettings"))
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(json["webhook"] as? String == "https://webhook.example/events")
-        #expect(Set(json.keys) == ["fastLiveWindow", "askWhileLive", "mcpServer", "mcpPort", "mcpReadScopeDays",
+        #expect(Set(json.keys) == ["askWhileLive", "mcpServer", "mcpPort", "mcpReadScopeDays",
                                    "webhook", "topicGraph", "topicGraphSettings", "decisionModel", "intents"])
     }
 
@@ -111,7 +106,7 @@ import Testing
         let settings = CopilotSettings(mcpServer: true, mcpPort: 8899, mcpReadScopeDays: 3)
         let data = try JSONEncoder().encode(settings)
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(Set(json.keys) == ["fastLiveWindow", "askWhileLive", "mcpServer", "mcpPort", "mcpReadScopeDays",
+        #expect(Set(json.keys) == ["askWhileLive", "mcpServer", "mcpPort", "mcpReadScopeDays",
                                    "topicGraph", "topicGraphSettings", "decisionModel", "intents"])
         #expect(!String(decoding: data, as: UTF8.self).lowercased().contains("token"))
         #expect(try JSONDecoder().decode(CopilotSettings.self, from: data) == settings)
@@ -125,7 +120,6 @@ import Testing
         let enabled = CopilotSettings(askWhileLive: true)
         enabled.save(to: defaults)
         #expect(CopilotSettings.load(from: defaults) == enabled)
-        #expect(!enabled.fastLiveWindow)
         let null = try JSONDecoder().decode(CopilotSettings.self,
             from: Data(#"{"askWhileLive":null}"#.utf8))
         #expect(null == .default)
@@ -168,37 +162,13 @@ import Testing
         let defaults = Fixtures.temporaryDefaults()
         var transcription = TranscriptionSettings.default
         transcription.languages = ["it"]
-        transcription.quality = .best
         transcription.save(to: defaults)
 
         let settings = try JSONDecoder().decode(CopilotSettings.self,
             from: Data(#"{"fastLiveWindow":true,"futureFlag":true}"#.utf8))
-        #expect(settings.fastLiveWindow)
         settings.save(to: defaults)
 
         #expect(CopilotSettings.load(from: defaults) == settings)
         #expect(TranscriptionSettings.load(from: defaults) == transcription)
-        let data = try #require(defaults.data(forKey: "copilotSettings"))
-        #expect(try JSONDecoder().decode(CopilotSettings.self, from: data).fastLiveWindow)
-    }
-
-    @Test func livePlannerChangesOnlyWhenEnabled() {
-        let standard = CopilotSettings.default.windowPlanner(isLive: true)
-        #expect(standard.minimumWindow == 30)
-        #expect(standard.maximumWindow == 120)
-        #expect(standard.tailGuard == 5)
-
-        let fast = CopilotSettings(fastLiveWindow: true).windowPlanner(isLive: true)
-        #expect(fast.minimumWindow == 10)
-        #expect(fast.maximumWindow == 60)
-        #expect(fast.tailGuard == 3)
-    }
-
-    @Test(arguments: [false, true])
-    func filePlannerDoesNotChange(_ fastLiveWindow: Bool) {
-        let planner = CopilotSettings(fastLiveWindow: fastLiveWindow).windowPlanner(isLive: false)
-        #expect(planner.minimumWindow == 30)
-        #expect(planner.maximumWindow == 600)
-        #expect(planner.tailGuard == 5)
     }
 }

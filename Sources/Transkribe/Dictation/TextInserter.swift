@@ -36,6 +36,27 @@ enum TextInserter {
         return .pasted
     }
 
+    /// Whether typing now would land in a text field of the app dictation started in.
+    static func canType(into target: pid_t?) -> Bool {
+        guard isTrusted, let target,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == target else { return false }
+        return focusedFieldAcceptsText()
+    }
+
+    /// Types without the clipboard, which would be overwritten again and again while you talk.
+    static func type(_ text: String) {
+        // A private source, so a shortcut still held down doesn't turn letters into commands.
+        let source = CGEventSource(stateID: .privateState)
+        for units in TypedText.chunks(text) {
+            for isDown in [true, false] {
+                guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: isDown) else { continue }
+                event.flags = []
+                event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                event.post(tap: .cghidEventTap)
+            }
+        }
+    }
+
     static func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)

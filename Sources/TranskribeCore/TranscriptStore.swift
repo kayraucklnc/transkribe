@@ -116,6 +116,28 @@ public struct TranscriptStore: Sendable {
         }
     }
 
+    // MARK: - Audio
+
+    /// Everything in a conversation's folder that isn't text: its tracks and any working copies.
+    private func audioFiles(of transcript: Transcript) throws -> [URL] {
+        let folder = directory(for: transcript)
+        guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])
+            .filter { $0.pathExtension.lowercased() != "json" || $0.lastPathComponent.hasSuffix(".progress.json") }
+    }
+
+    /// Bytes the conversation's audio takes on disk.
+    public func audioSize(of transcript: Transcript) -> Int64 {
+        ((try? audioFiles(of: transcript)) ?? []).reduce(0) {
+            $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+    }
+
+    /// Removes the audio for good. The transcript, summary and everything else written stays.
+    public func deleteAudio(of transcript: Transcript) throws {
+        for file in try audioFiles(of: transcript) { try FileManager.default.removeItem(at: file) }
+    }
+
     public func delete(_ transcript: Transcript) throws {
         let directory = directory(for: transcript)
         guard FileManager.default.fileExists(atPath: directory.path) else { return }

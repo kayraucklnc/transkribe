@@ -2,11 +2,14 @@ import Foundation
 import Testing
 @testable import TranskribeCore
 
-/// Runs the real model end to end. Downloads ~630 MB on first run, so it is opt-in:
-/// `TRANSKRIBE_INTEGRATION=1 swift test --filter TranscriptionIntegrationTests`
+/// Runs the real model end to end. Downloads about 110 MB on first run, so it is opt-in:
+/// `scripts/build-tinyasr.sh && TRANSKRIBE_INTEGRATION=1 swift test --filter TranscriptionIntegrationTests`
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["TRANSKRIBE_INTEGRATION"] == "1"), .serialized)
 struct TranscriptionIntegrationTests {
-    static let engine = TranscriptionEngine()
+    static let speech = TinyASREngine(modelsDirectory: root.appendingPathComponent("build/test-models"),
+                                      libraryURL: root.appendingPathComponent("build/tinyasr/libtinyasr.dylib"))
+    static let engine = TinyASRTranscriber(engine: speech, languages: ["en", "it", "tr"], vocabulary: [])
+    static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     static let diarizer = DiarizationEngine()
 
     private func speak(_ text: String, voice: String) throws -> URL {
@@ -19,9 +22,9 @@ struct TranscriptionIntegrationTests {
         return url
     }
 
-    private func transcribe(_ url: URL) async throws -> TranscriptionEngine.Output {
+    private func transcribe(_ url: URL) async throws -> SpeechOutput {
         let samples = try await AudioDecoder.decode(url: url)
-        return try await Self.engine.transcribe(samples: samples)
+        return try await Self.engine.transcribe(samples: samples) { _ in }
     }
 
     @Test func transcribesTurkish() async throws {
@@ -94,7 +97,7 @@ struct TranscriptionIntegrationTests {
             samples += [Float](repeating: 0, count: 8_000) // half a second of silence
         }
 
-        let output = try await Self.engine.transcribe(samples: samples)
+        let output = try await Self.engine.transcribe(samples: samples) { _ in }
         let turns = try await Self.diarizer.turns(samples: samples)
         let labeled = SpeakerAssigner.assign(output.segments, turns: turns)
         print("TURNS:", turns.map { "\($0.speaker)@\(String(format: "%.1f", $0.start))" })
@@ -125,7 +128,7 @@ struct TranscriptionIntegrationTests {
             samples += try await AudioDecoder.decode(url: try speak(text, voice: voice))
             samples += [Float](repeating: 0, count: 8_000)
         }
-        let output = try await Self.engine.transcribe(samples: samples)
+        let output = try await Self.engine.transcribe(samples: samples) { _ in }
         let turns = try await Self.diarizer.turns(samples: samples)
         let labeled = MicSpeakers.labelWithCall(output.segments, turns: turns)
         print("MIC:", labeled.map { "[\($0.speaker ?? -1)] \($0.text)" }.joined(separator: "\n"))
@@ -167,7 +170,7 @@ struct TranscriptionIntegrationTests {
         let samples = try await AudioDecoder.decode(url: try speak(
             "Reminder for tomorrow: call the accountant about the invoice, then book the flights to Milan for the conference.",
             voice: "Daniel"))
-        let output = try await Self.engine.transcribe(samples: samples)
+        let output = try await Self.engine.transcribe(samples: samples) { _ in }
         let turns = try await Self.diarizer.turns(samples: samples)
         #expect(MicSpeakers.labelAlone(output.segments, turns: turns).allSatisfy { $0.speaker == SpeakerID.me })
     }
@@ -187,32 +190,24 @@ struct TranscriptionIntegrationTests {
         #expect(Set(two.map(\.speaker)).count == 2)
     }
 
-    @Test func appleEngineTranscribesItalian() async throws {
-        guard #available(macOS 26, *), AppleSpeechEngine.isAvailable else { return }
-        let engine = AppleSpeechEngine(languages: ["it", "en"], vocabulary: ["Milano"])
-        try await engine.prepare { _ in }
-        let samples = try await AudioDecoder.decode(url: try speak("Buongiorno a tutti. Domani presentiamo il nuovo progetto al cliente di Milano.", voice: "Alice"))
-        let output = try await engine.transcribe(samples: samples) { _ in }
+    /// Both languages in one file: each sentence is written in the language it was said in.
+    @Test func aFileCanMixLanguages() async throws {
+        var samples: [Float] = []
+        for (voice, text) in [("Yelda", "Merhaba, bugün toplantıda yeni projeyi konuşacağız ve herkesten fikir alacağız."),
+                              ("Samantha", "Thank you for the introduction. I will present the quarterly report and the budget for next year."),
+                              ("Yelda", "Teşekkür ederim, şimdi soruları almak istiyorum arkadaşlar.")] {
+            samples += try await AudioDecoder.decode(url: try speak(text, voice: voice)) + [Float](repeating: 0, count: 16_000)
+        }
+        let url = try Fixtures.temporaryDirectory().appendingPathComponent("mixed.pcm")
+        try PCMStore.Writer(url: url).append(samples)
+        let source = LiveAudioSource(url: url)
+        source.markComplete()
+        // The whole path a file takes: speech the first pass skipped is gone over again.
+        let output = try await TrackTranscriber(source: source, engine: Self.engine, diarization: nil, planner: .file).run { _ in }
         let text = TranscriptSearch.normalize(output.segments.map(\.text).joined(separator: " "))
-        print("APPLE", output.language ?? "-", text)
-        #expect(output.language == "it")
-        #expect(text.contains("milano"))
-        #expect(output.segments.allSatisfy { !$0.words.isEmpty })
-    }
-
-    @Test func parakeetHandlesItalianAndWhisperKeepsTurkish() async throws {
-        let parakeet = ParakeetEngine()
-        let engine = TranscriptionEngine(languages: ["tr", "it", "en"], european: parakeet)
-        try await engine.prepare()
-        let italian = try await AudioDecoder.decode(url: try speak("Buongiorno a tutti. Domani presentiamo il nuovo progetto al cliente di Milano.", voice: "Alice"))
-        let it = try await engine.transcribe(samples: italian)
-        let turkish = try await AudioDecoder.decode(url: try speak("Merhaba, bugün hava çok güzel. Yarın İstanbul'a gidiyoruz.", voice: "Yelda"))
-        let tr = try await engine.transcribe(samples: turkish)
-        print("PARAKEET it:", it.segments.map(\.text), "tr:", tr.segments.map(\.text))
-        #expect(await parakeet.isReady)
-        #expect(it.language == "it")
-        #expect(TranscriptSearch.normalize(it.segments.map(\.text).joined()).contains("milano"))
-        #expect(tr.language == "tr")
-        #expect(TranscriptSearch.normalize(tr.segments.map(\.text).joined()).contains("istanbul"))
+        print("MIXED:", output.segments.map(\.text), output.languageWeights)
+        #expect(text.contains("toplantida"))
+        #expect(text.contains("quarterly report"))
+        #expect(text.contains("sorulari"))
     }
 }

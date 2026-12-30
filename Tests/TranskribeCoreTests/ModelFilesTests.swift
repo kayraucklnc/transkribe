@@ -3,35 +3,19 @@ import Testing
 @testable import TranskribeCore
 
 @Suite struct ModelFilesTests {
-    private func makeModel(skipping missing: String? = nil) throws -> URL {
-        let folder = try Fixtures.temporaryDirectory()
-        for part in ModelFiles.requiredParts {
-            let weights = folder.appendingPathComponent("\(part).mlmodelc/weights")
-            try FileManager.default.createDirectory(at: weights, withIntermediateDirectories: true)
-            try Data([1]).write(to: folder.appendingPathComponent("\(part).mlmodelc/coremldata.bin"))
-            let weight = weights.appendingPathComponent("weight.bin")
-            if weight.path.contains(missing ?? "\u{0}") { continue }
-            try Data([1]).write(to: weight)
+    @Test func onlyWhisperAndParakeetAreRemoved() throws {
+        let models = try Fixtures.temporaryDirectory()
+        let retired = ["models/argmaxinc/whisperkit-coreml/turbo", "parakeet-ultra", "openai_whisper-large-v3.ready"]
+        let kept = ["TinyASR/c2e03f2", "FluidAudio/speaker", "speaker-diarization"]
+        for name in retired + kept {
+            try FileManager.default.createDirectory(at: models.appendingPathComponent(name), withIntermediateDirectories: true)
         }
-        try Data("{}".utf8).write(to: folder.appendingPathComponent("config.json"))
-        return folder
+        ModelFiles.removeRetired(in: models)
+        for name in retired { #expect(!FileManager.default.fileExists(atPath: models.appendingPathComponent(name).path)) }
+        for name in kept { #expect(FileManager.default.fileExists(atPath: models.appendingPathComponent(name).path)) }
     }
 
-    @Test func completeModelPasses() throws {
-        #expect(ModelFiles.isComplete(try makeModel()))
-    }
-
-    @Test func missingDecoderWeightsFail() throws {
-        #expect(!ModelFiles.isComplete(try makeModel(skipping: "TextDecoder.mlmodelc/weights")))
-    }
-
-    @Test func emptyWeightFileFails() throws {
-        let folder = try makeModel()
-        try Data().write(to: folder.appendingPathComponent("AudioEncoder.mlmodelc/weights/weight.bin"))
-        #expect(!ModelFiles.isComplete(folder))
-    }
-
-    @Test func missingFolderFails() {
-        #expect(!ModelFiles.isComplete(URL(fileURLWithPath: "/nonexistent/\(UUID().uuidString)")))
+    @Test func aMissingFolderIsFine() {
+        ModelFiles.removeRetired(in: URL(fileURLWithPath: "/nonexistent/\(UUID().uuidString)"))
     }
 }

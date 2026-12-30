@@ -20,6 +20,15 @@ import Testing
         #expect(defaults.string(forKey: "recordingSource") == "microphone")
     }
 
+    /// Looking must not open the secret: macOS would ask for the login password after every rebuild.
+    @Test func knowsASecretIsThereWithoutOpeningIt() throws {
+        let store = KeychainStore(service: "test.contains.\(UUID().uuidString)", legacyService: nil)
+        #expect(!store.contains(account: "key"))
+        try store.set("secret", account: "key")
+        defer { try? store.delete(account: "key") }
+        #expect(store.contains(account: "key"))
+    }
+
     @Test func movesTheKeychainItemToTheNewService() throws {
         let legacy = KeychainStore(service: "test.legacy.\(UUID().uuidString)")
         let store = KeychainStore(service: "test.current.\(UUID().uuidString)", legacyService: legacy.service)

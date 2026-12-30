@@ -2,34 +2,38 @@ import Foundation
 import Testing
 @testable import TranskribeCore
 
-@Suite struct EngineCatalogTests {
-    @Test func instantIsRecommendedWhenEveryLanguageIsBuiltIn() {
-        #expect(EngineCatalog.recommendedQuality(for: ["en", "it"]) == .instant)
-        #expect(EngineCatalog.recommendedQuality(for: ["tr", "en"]) == .balanced)
-        #expect(EngineCatalog.recommendedQuality(for: []) == .balanced)
-    }
-
-    @Test func listsLanguagesInstantCannotHear() {
-        #expect(EngineCatalog.unsupportedByInstant(["tr", "en", "it"]) == ["tr"])
-        #expect(EngineCatalog.unsupportedByInstant(["en"]).isEmpty)
-    }
-
-    @Test func italianAndEnglishGoToTheFastEuropeanModel() {
-        #expect(EngineCatalog.usesEuropeanModel(for: "it"))
-        #expect(EngineCatalog.usesEuropeanModel(for: "en"))
-        #expect(!EngineCatalog.usesEuropeanModel(for: "tr"))
-    }
-
+@Suite struct TranscriptionSettingsTests {
     @Test func settingsRoundTripAndDefaults() throws {
         let defaults = Fixtures.temporaryDefaults()
         #expect(TranscriptionSettings.load(from: defaults) == .default)
         var settings = TranscriptionSettings.default
         settings.languages = ["tr", "it"]
-        settings.quality = .best
         settings.vocabulary = ["Flying Papers"]
         settings.completedOnboarding = true
         settings.save(to: defaults)
         #expect(TranscriptionSettings.load(from: defaults) == settings)
+    }
+
+    /// Settings saved when Transkribe still had Whisper and its qualities.
+    @Test func olderSettingsStillLoad() throws {
+        let json = #"{"languages":["en","it","tr"],"quality":"best","enhanceWhenIdle":true,"vocabulary":["Kayra"],"completedOnboarding":true}"#
+        let settings = try JSONDecoder().decode(TranscriptionSettings.self, from: Data(json.utf8))
+        #expect(settings.languages == ["en", "it", "tr"])
+        #expect(settings.vocabulary == ["Kayra"])
+        #expect(settings.completedOnboarding)
+    }
+
+    @Test func everyLanguageOfferedHasAModel() {
+        for option in LanguageOption.all { #expect(TinyASRFiles.model(for: option.code) != nil, "\(option.english)") }
+    }
+}
+
+@Suite struct LanguageWeightsTests {
+    @Test func mostSpokenTextWins() {
+        #expect(LanguageWeights.dominant(["en": 40, "tr": 2_400]) == "tr")
+        #expect(LanguageWeights.dominant(["en": 5, "tr": 5]) == "en")
+        #expect(LanguageWeights.dominant(["en": 0]) == nil)
+        #expect(LanguageWeights.merge(["tr": 10], ["tr": 5, "en": 3]) == ["tr": 15, "en": 3])
     }
 }
 
@@ -83,31 +87,31 @@ import Testing
     }
 }
 
-@Suite struct EngineOutputConversionTests {
-    @Test func parakeetTokensBecomeWordsAndSentences() {
-        let tokens: [(String, Double, Double)] = [
-            ("▁Buon", 0.0, 0.2), ("giorno", 0.2, 0.5), ("▁a", 0.6, 0.7), ("▁tutti.", 0.7, 1.1),
-            ("▁Domani", 2.5, 2.9), ("▁presentiamo.", 2.9, 3.6),
-        ]
-        let segments = SegmentAssembly.fromTokens(tokens)
-        #expect(segments.map(\.text) == ["Buongiorno a tutti.", "Domani presentiamo."])
+@Suite struct TinyASRWordsTests {
+    private func word(_ text: String, _ start: Double, _ end: Double, join: Bool? = nil) -> TinyASRWords.Word {
+        .init(text: text, start: start, end: end, join: join)
+    }
+
+    @Test func wordsBecomeSentencesOnTheRecordingsClock() {
+        let segments = TinyASRWords.segments([word("Buongiorno", 0, 0.5), word("a", 0.6, 0.7), word("tutti.", 0.7, 1.1),
+                                              word("Domani", 1.3, 1.9), word("forse", 3.2, 3.6)], offset: 60, vocabulary: [])
+        #expect(segments.map(\.text) == ["Buongiorno a tutti.", "Domani", "forse"]) // sentence end, then a long pause
         #expect(segments[0].words.map(\.text) == [" Buongiorno", " a", " tutti."])
-        #expect(segments[1].start == 2.5)
+        #expect(segments.map(\.start) == [60, 61.3, 63.2])
+        #expect(segments[0].end == 61.1)
     }
 
-    @Test func wordRunsBecomeSegments() {
-        let runs: [(String, Double, Double)] = [("Buongiorno", 0, 0.36), (" a", 0.36, 0.5), (" tutti,", 0.72, 1.0), (" domani", 1.26, 1.5)]
-        let segments = SegmentAssembly.fromWordRuns(runs)
-        #expect(segments.count == 1)
-        #expect(segments[0].text == "Buongiorno a tutti, domani")
-        #expect(segments[0].words.count == 4)
+    @Test func languagesWithoutSpacesStayTogether() {
+        let segments = TinyASRWords.segments([word("你", 0, 0.2), word("好", 0.2, 0.4, join: true), word("。", 0.4, 0.4, join: true)],
+                                             offset: 0, vocabulary: [])
+        #expect(segments.map(\.text) == ["你好。"])
+        let paragraph = ParagraphBuilder.paragraphs(from: segments.map { Segment(start: $0.start, end: $0.end, text: $0.text, words: $0.words) })
+        #expect(paragraph.first?.words.map(\.text).joined() == " 你好。")
     }
-}
 
-@Suite struct HallucinationTests {
-    @Test func recognizesClassicWhisperFiller() {
-        #expect(Hallucinations.isHallucination("Altyazı M.K."))
-        #expect(Hallucinations.isHallucination("Sottotitoli creati dalla comunità Amara.org"))
-        #expect(!Hallucinations.isHallucination("Thank you for the demo, it was great."))
+    @Test func fixesTheUsersOwnNames() {
+        let segments = TinyASRWords.segments([word("Merhaba", 0, 0.5), word("Kayrah.", 0.5, 1)], offset: 0, vocabulary: ["Kayra"])
+        #expect(segments.first?.text == "Merhaba Kayra.")
+        #expect(segments.first?.words.last?.text == " Kayra.")
     }
 }

@@ -7,7 +7,7 @@ import Foundation
 public enum Prompts {
     // MARK: - Shared pieces
 
-    /// English name of a Whisper language code ("tr" → "Turkish"), or nil if unknown.
+    /// English name of a language code ("tr" → "Turkish"), or nil if unknown.
     public static func languageName(for code: String?) -> String? {
         guard let code, !code.isEmpty else { return nil }
         let base = code.split(separator: "-").first.map(String.init) ?? code
@@ -92,7 +92,7 @@ public enum Prompts {
     }()
 
     private static let sourceNote = """
-    The transcript was made automatically: speech recognition (Whisper) produced the text and \
+    The transcript was made automatically: speech recognition produced the text and \
     automatic speaker detection produced the speaker labels. Each line starts with the time it was \
     said, like [12:34] or [1:02:03].
     """

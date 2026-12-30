@@ -20,9 +20,9 @@ import Testing
     }
 
     private final class OneLine: SpeechEngine, @unchecked Sendable {
-        func prepare(onProgress: @escaping @Sendable (TranscriptionEngine.Preparation) -> Void) async throws {}
-        func transcribe(samples: [Float], onSegments: @escaping @Sendable ([RawSegment]) -> Void) async throws -> TranscriptionEngine.Output {
-            TranscriptionEngine.Output(segments: [RawSegment(start: 0, end: 1, text: " Devam.")], language: "tr")
+        func prepare(onProgress: @escaping @Sendable (SpeechPreparation) -> Void) async throws {}
+        func transcribe(samples: [Float], onSegments: @escaping @Sendable ([RawSegment]) -> Void) async throws -> SpeechOutput {
+            SpeechOutput(segments: [RawSegment(start: 0, end: 1, text: " Devam.")], language: "tr")
         }
     }
 

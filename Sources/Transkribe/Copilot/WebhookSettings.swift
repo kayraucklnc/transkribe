@@ -42,7 +42,7 @@ struct WebhookSettings: View {
         }
         .onAppear {
             url = model.copilotSettings.webhook?.absoluteString ?? ""
-            hasKey = !(keychain.get(account: WebhookClient.keychainAccount) ?? "").isEmpty
+            hasKey = keychain.contains(account: WebhookClient.keychainAccount)
         }
     }
 

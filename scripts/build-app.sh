@@ -14,6 +14,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/Transkribe.app"
 cd "$ROOT"
 
+scripts/build-tinyasr.sh
+
 echo "→ Compiling (release)…"
 swift build -c release --product Transkribe
 swift build -c release --product transkribe-mcp
@@ -22,9 +24,11 @@ MCP="$(swift build -c release --show-bin-path)/transkribe-mcp"
 
 echo "→ Assembling $APP"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN" "$APP/Contents/MacOS/Transkribe"
 cp "$MCP" "$APP/Contents/MacOS/transkribe-mcp"
+cp build/tinyasr/libtinyasr.dylib "$APP/Contents/Frameworks/"
+cp build/tinyasr/LICENSE "$APP/Contents/Resources/TinyASR-LICENSE.txt"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp -R "$(dirname "$BIN")/Transkribe_TranskribeCore.bundle" "$APP/Contents/Resources/"
 
@@ -41,6 +45,7 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
 if [[ -n "${DEVELOPER_ID:-}" ]]; then
   echo "→ Signing with $DEVELOPER_ID"
+  codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$APP/Contents/Frameworks/libtinyasr.dylib"
   codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$APP/Contents/MacOS/transkribe-mcp"
   codesign --force --options runtime --timestamp --entitlements Resources/Transkribe.entitlements \
     --sign "$DEVELOPER_ID" --identifier kayrauckilinc.dev.transkribe "$APP"
@@ -51,6 +56,7 @@ else
   fi
   if [[ -n "$LOCAL" ]]; then
     echo "→ Signing with $LOCAL (permissions stay across rebuilds)"
+    codesign --force --sign "$LOCAL" "$APP/Contents/Frameworks/libtinyasr.dylib"
     codesign --force --sign "$LOCAL" "$APP/Contents/MacOS/transkribe-mcp"
     codesign --force --sign "$LOCAL" --identifier kayrauckilinc.dev.transkribe "$APP"
   else

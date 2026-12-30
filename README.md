@@ -18,15 +18,13 @@ Speech recognition and speaker detection run entirely on your Mac.
 
 **Record or import anything.** Record your microphone, your Mac's system audio (Zoom, Meet, FaceTime, a video), or both. Or drop any audio or video file onto the window, paste it with ⌘V, or press ⌘O. Any length, any format macOS can play. Transkribe notices when a call starts, offers to record it, names the recording from your calendar, and stops when the call ends.
 
-**Live, and easy on your Mac.** Recordings are transcribed while you talk, in batches that never cut a sentence. Hours-long files use constant memory and resume after a quit. Work runs at background priority and pauses when the Mac is hot, on low battery or busy.
-
-Before recording, enable **Faster live text (uses more CPU)** in Settings → Transcription for shorter live transcription windows. This option is off by default.
+**Live, word by word.** While you record, words appear about half a second after they're said, with who said them and when. Hours-long files use constant memory and resume after a quit; work on files runs at background priority and pauses when the Mac is hot, on low battery or busy.
 
 **Reads like a chat.** Your words appear on the right like sent messages, everyone else on the left. The spoken word lights up during playback, double-clicking a bubble plays it, and quick reactions ("Yeah", "Haha", "Aynen") become tapbacks on the message they respond to.
 
 ![A conversation with its summary](docs/screenshots/summary.png)
 
-**Knows who said what.** Speakers are detected automatically and tuned for real calls. Rename people, merge two voices, move a bubble to another speaker, or link a voice to a person. Transkribe remembers voices and recognizes them in later recordings.
+**Knows who said what.** Speakers are told apart by voiceprint while you record, even several people around one microphone. Someone who says only a few words can end up with another person. Rename people, merge two voices, move a bubble to another speaker, or link a voice to a person. Transkribe remembers voices and recognizes them in later recordings.
 
 **Summaries, to-dos and answers.** One click writes a summary in the conversation's language: key points, decisions, action items with owners, and open questions, each linked to the moment it was said. Pull out to-dos and send them to Reminders, or ask questions about one conversation or your whole library.
 
@@ -72,17 +70,19 @@ Selecting a model does not enable background features. Each choice sends transcr
 Decision models use the same OpenRouter key as Ask.
 If the selected model becomes unavailable, background work stops with a notice. Transkribe never selects a replacement model.
 
-**Many languages.** Whisper handles almost any language; Parakeet is used for European languages where it is faster and more accurate. Pick the languages you speak and each stretch of audio is locked to one of them, which avoids misdetections and repetition loops. Search ignores accents, and Turkish ı/İ just works.
+**Moves between languages.** Pick the languages you speak: English, Turkish, Italian, German, Spanish, French, Portuguese, Dutch, Russian, Arabic, Japanese, Chinese or Korean. Each sentence is written in the language it was said in, so one conversation can mix them. Each language downloads a model of about 35 MB, once. Search ignores accents, and Turkish ı/İ just works.
 
 ![A Turkish conversation](docs/screenshots/turkish.png)
 
-**Dictate anywhere.** Press the dictation shortcut in any app, speak, and press Return to type it into the focused field. Add names and jargon to your vocabulary so they come out right.
+**Dictate anywhere.** Press the dictation shortcut in any app and speak. Each sentence is typed into the focused field while you go on; press Return when you're done. Add names and jargon to your vocabulary so they come out right.
+
+**Keep the text, not the audio.** Delete the audio of one conversation (the trash button in the player, or its menu) or of all of them (Settings → Transcription, or File → Delete All Audio). The text, times, speakers and summaries stay.
 
 **Export and connect.** Copy or export as text, Markdown, PDF or subtitles (`.srt`). A built-in [MCP](https://modelcontextprotocol.io) server lets AI tools like Claude Code search and read your conversations.
 
 ## Privacy
 
-Audio never leaves your Mac. Transcription uses [WhisperKit](https://github.com/argmaxinc/WhisperKit), Parakeet and Apple's speech recognizer, and speaker detection uses [FluidAudio](https://github.com/FluidInference/FluidAudio), all running locally. Summaries and typed questions send text only to the model you select. With Apple Intelligence, that text stays on-device. Optional agent access lets an authenticated agent read live meetings and recent history. Optional webhooks send meeting metadata and, for intent events, the request and recent transcript to the configured endpoint. Both options are off by default. Transkribe has no hosted backend or analytics.
+Audio never leaves your Mac. Transcription uses [TinyASR](https://github.com/dkaraush/tinyasr), and speaker detection uses [FluidAudio](https://github.com/FluidInference/FluidAudio), all running locally. Summaries and typed questions send text only to the model you select. With Apple Intelligence, that text stays on-device. Optional agent access lets an authenticated agent read live meetings and recent history. Optional webhooks send meeting metadata and, for intent events, the request and recent transcript to the configured endpoint. Both options are off by default. Transkribe has no hosted backend or analytics.
 
 ## Install
 
@@ -90,7 +90,7 @@ Transkribe needs macOS 14 or later on Apple Silicon. Liquid Glass is used on mac
 
 Download `Transkribe-<version>.dmg` from the [latest release](https://github.com/kayraucklnc/transkribe/releases/latest), open it and drag Transkribe to Applications. If macOS says the app can't be verified, go to *System Settings → Privacy & Security* and click **Open Anyway** once.
 
-Or build it from source with Xcode 26 or later (the command line tools are enough):
+Or build it from source with Xcode 26 or later (the command line tools are enough) and [Rust](https://rustup.rs):
 
 ```bash
 git clone https://github.com/kayraucklnc/transkribe.git
@@ -98,7 +98,7 @@ cd transkribe
 scripts/build-app.sh --install   # builds and copies Transkribe.app to /Applications
 ```
 
-`scripts/make-dmg.sh` builds a drag-to-Applications disk image instead. On first launch Transkribe downloads its speech models (about 650 MB, or 1.6 GB for Best) and optimizes them for your Mac. That happens once; after that it works offline.
+`scripts/make-dmg.sh` builds a drag-to-Applications disk image instead. On first launch Transkribe downloads its speech models (about 35 MB per language). That happens once; after that it works offline.
 
 ### Permissions
 
@@ -305,19 +305,14 @@ Each conversation is a folder with `transcript.json` and its audio. Delete a fol
 ```bash
 swift build
 swift test                                                                  # unit tests
-TRANSKRIBE_INTEGRATION=1 swift test --filter TranscriptionIntegrationTests  # real models, downloads ~650 MB
+TRANSKRIBE_INTEGRATION=1 swift test --filter TranscriptionIntegrationTests  # real models, downloads ~110 MB
 ```
 
-### Choosing speech models
-
-People pick a speed (Instant, Balanced, Best) and the languages they speak; `EngineCatalog.setup` picks the model. Those choices come from measuring real conversations, not from model names or English leaderboards. To compare models on your own recordings:
+The live tests need the speech library first (`scripts/build-tinyasr.sh`). To see what live transcription makes of a recording of yours, with speakers and the delay of each word:
 
 ```bash
-TRANSKRIBE_EVAL_DIR=~/calls TRANSKRIBE_EVAL_MODELS=turbo+parakeet,turbo-full+parakeet TRANSKRIBE_EVAL_RUNS=2 \
-  swift test --filter ModelEvaluationTests
+TRANSKRIBE_INTEGRATION=1 TRANSKRIBE_LIVE_FILE=~/call.m4a swift test --filter followsAFile
 ```
-
-`TRANSKRIBE_EVAL_DIR` holds conversation folders (copied from the Library) or audio files. For each model it reports speed, text per second of speech, stretches over 20 s with no text, lines in another language's spelling, how much two runs differ, and word error rate where a `<track>.reference.txt` sits next to the audio. Models download on first use.
 
 The screenshots above use a fictional library voiced by macOS `say`. To recreate it:
 
@@ -339,8 +334,8 @@ Without signing secrets the DMG is ad-hoc signed. Add the Developer ID and notar
 ### Layout
 
 - `Sources/TranskribeCore`: everything that isn't UI.
-  - `Engines/`, `TranscriptionEngine`, `DiarizationEngine`, `VoiceprintEngine`: speech recognition, speaker detection and voice matching.
-  - `Pipeline/`: the windowed, resumable transcription pipeline (`WindowPlanner`, `TrackTranscriber`, `PCMStore`, `ResourceGovernor`).
+  - `Engines/` (TinyASR), `DiarizationEngine`, `VoiceprintEngine`: speech recognition, speaker detection and voice matching.
+  - `Pipeline/`: live transcription and speakers (`LiveTrackTranscriber`, `LiveSpeakers`), and the windowed, resumable pipeline for files (`TrackTranscriber`, `WindowPlanner`, `ResourceGovernor`).
   - `Recording/`: microphone and system audio capture.
   - `AI/`: model providers, `Summarizer`, `Assistant`, `ActionItems` and prompts.
   - `Agent/`: the MCP server and library tools.

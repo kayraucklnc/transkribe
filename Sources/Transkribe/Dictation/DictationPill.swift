@@ -75,11 +75,13 @@ struct DictationPill: View {
             switch controller.phase {
             case .listening:
                 VStack(spacing: 8) {
-                    if !controller.preview.isEmpty {
+                    if !controller.preview.isEmpty || !controller.pendingPreview.isEmpty {
                         // The latest words, newest on the right; older ones fade off to the left.
-                        Text(controller.preview)
+                        // Words that may still change are dimmer.
+                        (Text(controller.preview).foregroundStyle(.white.opacity(0.92))
+                            + Text(controller.preview.isEmpty || controller.pendingPreview.isEmpty ? "" : " ")
+                            + Text(controller.pendingPreview).foregroundStyle(.white.opacity(0.55)))
                             .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.92))
                             .lineLimit(1)
                             .truncationMode(.head)
                             .frame(maxWidth: 420)
@@ -87,6 +89,11 @@ struct DictationPill: View {
                                                  startPoint: .leading, endPoint: .trailing))
                             .contentTransition(.opacity)
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    } else if let progress = controller.setupProgress {
+                        Text("Downloading the speech model · \(progress.formatted(.percent.precision(.fractionLength(0)))) · keep talking")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.7))
+                            .monospacedDigit()
                     }
                     Waveform(levels: controller.levels)
                 }
@@ -94,13 +101,13 @@ struct DictationPill: View {
                 .transition(.opacity)
             case .transcribing:
                 if let progress = controller.setupProgress {
-                    // First use of a new speed: say so instead of looking stuck.
+                    // First use: say so instead of looking stuck.
                     HStack(spacing: 8) {
                         ProgressView(value: progress)
                             .progressViewStyle(.circular)
                             .controlSize(.mini)
                             .tint(.white)
-                        Text("Getting \(controller.speed.title) ready · \(progress.formatted(.percent.precision(.fractionLength(0))))")
+                        Text("Downloading the speech model · \(progress.formatted(.percent.precision(.fractionLength(0))))")
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(.white.opacity(0.85))
                             .monospacedDigit()
@@ -119,8 +126,7 @@ struct DictationPill: View {
                         .transition(.opacity)
                 }
             case .finished(let outcome):
-                Result(outcome: outcome, note: controller.usedFallback && controller.setupProgress != nil
-                       ? "\(controller.speed.title) is still downloading" : nil)
+                Result(outcome: outcome)
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
             case .hidden:
                 EmptyView()
@@ -183,7 +189,6 @@ private struct Thinking: View {
 
 private struct Result: View {
     let outcome: DictationController.Outcome
-    var note: String?
 
     var body: some View {
         HStack(spacing: 7) {
@@ -195,12 +200,6 @@ private struct Result: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-            if let note {
-                Text("· \(note)")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .lineLimit(1)
-            }
         }
     }
 

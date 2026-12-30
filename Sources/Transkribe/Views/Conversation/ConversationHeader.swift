@@ -44,11 +44,11 @@ struct ConversationHeader: View {
                     ForEach(transcript.speakers, id: \.self) { speaker in
                         ParticipantChip(transcript: transcript, speaker: speaker)
                     }
-                    if !isLive {
+                    if !isLive, transcript.hasAudio {
                         SpeakerCountMenu(transcript: transcript)
                     }
                 }
-            } else if transcript.status == .done, !transcript.segments.isEmpty, !isLive {
+            } else if transcript.status == .done, !transcript.segments.isEmpty, !isLive, transcript.hasAudio {
                 SpeakerCountMenu(transcript: transcript)
             }
         }
@@ -67,6 +67,7 @@ struct ConversationHeader: View {
         if let code = transcript.language, let name = Locale.current.localizedString(forLanguageCode: code) {
             parts.append(name.capitalized(with: Locale.current))
         }
+        if transcript.audioDeletedAt != nil { parts.append("Text only") }
         return parts.joined(separator: " · ")
     }
 }

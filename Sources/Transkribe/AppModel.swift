@@ -17,6 +17,8 @@ final class AppModel {
         case transcribing(Double)
         /// Transcribing a recording that is still running.
         case live
+        /// Recording, while the speech model is still downloading (0…1) or loading. Nothing said is lost.
+        case gettingReady(Double?)
         /// Waiting for the Mac to have resources to spare; resumes on its own. Keeps how far it got.
         case paused(String, progress: Double?)
         case identifyingSpeakers
@@ -36,9 +38,10 @@ final class AppModel {
     /// A moment to scroll to and briefly highlight in the open conversation (from search).
     var focus: (id: Transcript.ID, time: TimeInterval, token: UUID)?
     var alert: Alert?
+    var audioToDelete: [Transcript.ID]?
     var toast: String?
 
-    var modelPreparation: TranscriptionEngine.Preparation?
+    var modelPreparation: SpeechPreparation?
     var activity: [Transcript.ID: Activity] = [:]
     /// When the current work on a transcript began, for time-left estimates.
     var activityStarted: [Transcript.ID: Date] = [:]
@@ -53,24 +56,18 @@ final class AppModel {
     static let levelHistory = 48
     let store: TranscriptStore
     /// The engine for new transcriptions, built from `settings`.
-    private(set) var engine: any SpeechEngine
-    /// Shared so the European model loads once, whichever engine uses it.
-    let european = ParakeetEngine()
+    private(set) var engine: TinyASRTranscriber
+    /// Loads the speech models once, for recordings, files and dictation.
+    let speech = TinyASREngine()
     var settings: TranscriptionSettings {
         didSet {
             settings.save()
-            if oldValue.quality != settings.quality || oldValue.languages != settings.languages
-                || oldValue.vocabulary != settings.vocabulary {
-                engine = Self.makeEngine(settings: settings, quality: settings.quality, european: european)
-                recordingEngine = nil
+            if oldValue.languages != settings.languages || oldValue.vocabulary != settings.vocabulary {
+                engine = TinyASRTranscriber(engine: speech, languages: settings.languages, vocabulary: settings.vocabulary)
                 preloadModel()
             }
         }
     }
-    /// The faster engine recordings use when `engine` can't keep up live (Best); made on first use.
-    @ObservationIgnored var recordingEngine: (any SpeechEngine)?
-    /// Background passes that failed this session, so they aren't retried in a loop.
-    @ObservationIgnored var failedUpgrades: Set<Transcript.ID> = []
     var copilotSettings: CopilotSettings {
         didSet {
             copilotSettings.save()
@@ -85,7 +82,6 @@ final class AppModel {
     var agentAnswerStore: AnswerStore?
     weak var intentAI: AIService?
     var liveIntents: LiveIntentController?
-    var enhanceTask: Task<Void, Never>?
     var compactTask: Task<Void, Never>?
     /// Conversations whose audio was already looked at this session.
     @ObservationIgnored var compactionChecked: Set<Transcript.ID> = []
@@ -95,7 +91,6 @@ final class AppModel {
     var selectedPerson: Person.ID?
     /// Set when a recording should join a conversation and/or be linked to a person.
     var pendingFollowUp: (transcript: Transcript.ID?, person: Person.ID?)?
-    var enhancingID: Transcript.ID?
     let diarizer: DiarizationEngine
     let voiceprints = VoiceprintEngine()
     var session: (recorder: RecordingSession, transcript: Transcript)?
@@ -118,7 +113,7 @@ final class AppModel {
         let settings = TranscriptionSettings.load()
         self.settings = settings
         self.copilotSettings = CopilotSettings.load()
-        self.engine = Self.makeEngine(settings: settings, quality: settings.quality, european: european)
+        self.engine = TinyASRTranscriber(engine: speech, languages: settings.languages, vocabulary: settings.vocabulary)
         self.diarizer = diarizer
         recordingSource = UserDefaults.standard.string(forKey: Self.sourceKey).flatMap(RecordingSource.init) ?? .microphone
         do {
@@ -135,36 +130,15 @@ final class AppModel {
             processQueue()
             preloadModel()
         }
-        startEnhancing()
         startCompacting()
         backfillVoices()
-        // Models no longer used (e.g. large-v3, which dropped speech) only take up space.
+        // Whisper and Parakeet are no longer used and take up gigabytes.
         Task.detached(priority: .background) { ModelFiles.removeRetired() }
     }
 
     func finishOnboarding() {
         processQueue()
         preloadModel()
-    }
-
-    /// Builds what `EngineCatalog.setup` picked for this quality and the user's languages.
-    static func makeEngine(settings: TranscriptionSettings, quality: TranscriptionQuality, european: ParakeetEngine?,
-                           usesNeuralEngine: Bool = true) -> any SpeechEngine {
-        let languages = Set(settings.languages.isEmpty ? Array(TranscriptionEngine.supportedLanguages) : settings.languages)
-        var appleAvailable = false
-        if #available(macOS 26, *) { appleAvailable = AppleSpeechEngine.isAvailable }
-        switch EngineCatalog.setup(for: quality, languages: Array(languages), appleAvailable: appleAvailable) {
-        case .apple:
-            if #available(macOS 26, *) {
-                return AppleSpeechEngine(languages: Array(languages), vocabulary: settings.vocabulary)
-            }
-            fallthrough
-        case .whisper:
-            let model = EngineCatalog.whisperModel(for: quality)
-            let usesEuropean = languages.contains(where: EngineCatalog.usesEuropeanModel)
-            return TranscriptionEngine(model: model, languages: languages, vocabulary: settings.vocabulary,
-                                       european: usesEuropean ? european : nil, usesNeuralEngine: usesNeuralEngine)
-        }
     }
 
     // MARK: - Queries
@@ -183,7 +157,7 @@ final class AppModel {
 
     var isRecording: Bool { recordingState != .idle }
     /// Whether the shared engine is busy (importing, recording live, or enhancing).
-    var isTranscribingSomething: Bool { transcribingID != nil || live != nil || enhancingID != nil }
+    var isTranscribingSomething: Bool { transcribingID != nil || live != nil }
 
     // MARK: - Import
 
@@ -263,7 +237,6 @@ final class AppModel {
             transcript.speakerNames[speaker] = nil
             transcript.speakerPeople[speaker] = nil
         }
-        keepUsersVersion(of: id)
         showToast("Speakers merged")
         Task(priority: .utility) { await learnVoices(of: id, recognize: false) }
     }
@@ -280,21 +253,12 @@ final class AppModel {
                 return segment
             }
         }
-        keepUsersVersion(of: id)
-    }
-
-    /// The user is fixing this version by hand: a background pass at a better quality would replace
-    /// their fixes, so it's dropped (and stopped, if it's running).
-    func keepUsersVersion(of id: Transcript.ID) {
-        if transcript(id)?.upgradeQuality != nil { update(id, persist: true) { $0.upgradeQuality = nil } }
-        if enhancingID == id { startEnhancing() }
     }
 
     /// Replaces a message's text with the user's fix and learns the names and terms they corrected.
     func editText(of segmentIDs: [Segment.ID], from old: String, to new: String, in id: Transcript.ID) {
         guard old != new else { return }
         update(id, persist: true) { $0.segments = SegmentEditing.replacing(segmentIDs, in: $0.segments, with: new) }
-        keepUsersVersion(of: id)
         let learned = CorrectionLearner.newTerms(from: old, to: new, known: settings.vocabulary)
         if learned.isEmpty {
             showToast("Text fixed")
@@ -302,6 +266,36 @@ final class AppModel {
             settings.vocabulary += learned
             showToast("Fixed · Transkribe will listen for \(ListFormatter.localizedString(byJoining: learned.map { "“\($0)”" }))")
         }
+    }
+
+    /// Conversations whose audio the user asked to delete, waiting for them to confirm.
+    func askToDeleteAudio(of ids: [Transcript.ID]) {
+        let ids = ids.filter { transcript($0).map(canDeleteAudio) ?? false }
+        guard !ids.isEmpty else { return showToast("No audio to delete") }
+        audioToDelete = ids
+    }
+
+    /// Everything that's finished; a recording or a file still being transcribed needs its audio.
+    var conversationsWithAudio: [Transcript.ID] { transcripts.filter(canDeleteAudio).map(\.id) }
+
+    func canDeleteAudio(_ transcript: Transcript) -> Bool {
+        transcript.hasAudio && transcript.status == .done && activity[transcript.id] == nil && transcript.id != liveRecordingID
+    }
+
+    /// Deletes the recordings for good and keeps everything written.
+    func deleteAudio(of ids: [Transcript.ID]) {
+        var deleted = 0
+        for id in ids {
+            guard let transcript = transcript(id), canDeleteAudio(transcript) else { continue }
+            do {
+                try store.deleteAudio(of: transcript)
+                update(id, persist: true) { $0.audioDeletedAt = Date() }
+                deleted += 1
+            } catch {
+                show(message: "Couldn't delete the audio of “\(transcript.title)”. \(error.localizedDescription)")
+            }
+        }
+        if deleted > 0 { showToast(deleted == 1 ? "Audio deleted, text kept" : "Audio of \(deleted) conversations deleted, text kept") }
     }
 
     func delete(_ id: Transcript.ID) {

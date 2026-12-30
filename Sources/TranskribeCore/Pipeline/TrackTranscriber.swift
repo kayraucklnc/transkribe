@@ -1,7 +1,7 @@
 import Foundation
 
 /// Transcribes one audio track in consecutive windows, keeping memory flat for any length and
-/// reporting results as they are committed. Works the same for a 3-hour file and for a
+/// reporting results as they are committed. For finished files; `LiveTrackTranscriber` follows a
 /// recording that is still in progress.
 public final class TrackTranscriber: @unchecked Sendable {
     public struct Progress: Sendable {
@@ -124,48 +124,23 @@ public final class TrackTranscriber: @unchecked Sendable {
                                               turns: diarization?.turns() ?? [], language: nil))
                 }
             }
-            languageWeights = TranscriptionEngine.merge(languageWeights, output.languageWeights)
+            languageWeights = LanguageWeights.merge(languageWeights, output.languageWeights)
             let duration = Double(samples.count) / AudioDecoder.sampleRate
-            let filled = try await fillGaps(in: GapFinder.cleaned(output.segments, duration: duration), samples: samples,
-                                            language: output.language)
-            let shifted = filled.map { Self.shift($0, by: window.start) }
+            let cleaned = GapFinder.cleaned(output.segments, duration: duration)
+            let missed = try await GapFiller.fill(cleaned, samples: samples, language: output.language, engine: engine)
+            let shifted = (cleaned + missed).sorted { $0.start < $1.start }.map { Self.shift($0, by: window.start) }
             let result = planner.commit(shifted, in: window, previous: committed.last)
             committed += result.segments
             committedUntil = result.committedUntil
             await onProgress(Progress(committed: committed, pending: [], committedUntil: committedUntil,
                                       availableDuration: available, turns: diarization?.turns() ?? [],
-                                      language: TranscriptionEngine.dominantLanguage(weights: languageWeights)))
+                                      language: LanguageWeights.dominant(languageWeights)))
         }
 
         try diarization?.finish()
         return Result(segments: committed, turns: diarization?.turns() ?? [], rawTurns: diarization?.rawTurns() ?? [],
-                      language: TranscriptionEngine.dominantLanguage(weights: languageWeights),
+                      language: LanguageWeights.dominant(languageWeights),
                       languageWeights: languageWeights)
-    }
-
-    /// Re-transcribes stretches where the audio has speech but no text came out, so a sentence
-    /// the recognizer skipped isn't lost.
-    private func fillGaps(in segments: [RawSegment], samples: [Float], language: String?) async throws -> [RawSegment] {
-        let rate = AudioDecoder.sampleRate
-        // Nearby holes are redone together, so a stretch the recognizer dropped gets its context back.
-        let gaps = GapFinder.retrySpans(GapFinder.uncovered(speech: GapFinder.speechRegions(in: samples), segments: segments))
-        guard !gaps.isEmpty else { return segments }
-        var result = segments
-        // Enough tries for the whole window: a 10-minute window of a file has holes near its end too.
-        let tries = max(8, Int(Double(samples.count) / AudioDecoder.sampleRate / 20))
-        for gap in gaps.prefix(tries) {
-            try Task.checkCancellation()
-            let start = max(0, gap.lowerBound - 0.3), end = min(Double(samples.count) / rate, gap.upperBound + 0.3)
-            let clip = Array(samples[Int(start * rate)..<min(samples.count, Int(end * rate))])
-            // In the window's language: a few seconds alone are easily taken for another one.
-            guard let redo = try? await engine.transcribe(samples: clip, language: language, onSegments: { _ in }) else { continue }
-            let found = GapFinder.cleaned(redo.segments, duration: end - start)
-                .map { Self.shift($0, by: start) }
-                .filter { $0.text.split(whereSeparator: \.isWhitespace).count >= 2 && !Hallucinations.isHallucination($0.text) }
-                .filter { candidate in !result.contains { $0.start < candidate.end && candidate.start < $0.end } }
-            result += found
-        }
-        return result.sorted { $0.start < $1.start }
     }
 
     static func shift(_ segment: RawSegment, by offset: TimeInterval) -> RawSegment {

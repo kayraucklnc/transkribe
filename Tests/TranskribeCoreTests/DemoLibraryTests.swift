@@ -44,7 +44,6 @@ struct DemoLibraryTests {
             transcript.segments = segments
             transcript.duration = Double(samples.count) / AudioDecoder.sampleRate
             transcript.meSpeaker = demo.me
-            transcript.quality = .best
             transcript.speakerPeople = demo.people.compactMapValues { name in people.first { $0.name == name }?.id }
             transcript.summary = demo.summary.map { AISummary(markdown: $0, modelName: "Claude Sonnet", createdAt: transcript.createdAt) }
             transcript.actionItems = demo.actionItems

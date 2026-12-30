@@ -26,7 +26,7 @@ public enum TrackMerger {
             (source: track.source, segments: track.segments.compactMap { raw -> Segment? in
                 let words = RepetitionFilter.clean(words: raw.words)
                 let text = words.isEmpty ? clean(raw.text) : clean(words.map(\.text).joined())
-                guard !text.isEmpty, !Hallucinations.isHallucination(text) else { return nil }
+                guard !text.isEmpty else { return nil }
                 return Segment(
                     id: stableID(track: trackIndex, start: raw.start),
                     start: raw.start + track.offset,
@@ -87,14 +87,14 @@ public enum TrackMerger {
         )
     }
 
-    /// Strips Whisper special tokens (`<|en|>`), non-speech markers (`[BLANK_AUDIO]`, `(music)`)
-    /// and the subtitle-style dialogue dash Whisper puts in front of some lines.
+    /// Strips special tokens (`<|en|>`), non-speech markers (`[BLANK_AUDIO]`, `(music)`)
+    /// and the subtitle-style dialogue dash some recognizers put in front of lines.
     static func clean(_ text: String) -> String {
         RepetitionFilter.collapse(text)
             .replacingOccurrences(of: #"<\|[^|]*\|>"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"^\s*[\[\(][^\]\)]*[\]\)]\s*$"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(^|\s)[-–—]+\s*(?=\S)"#, with: "$1", options: .regularExpression)
-            // Leading "..." Whisper uses for unclear audio.
+            // Leading "..." for unclear audio.
             .replacingOccurrences(of: #"^(\s*(\.{2,}|…))+\s*"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .nilIfNoWords ?? ""

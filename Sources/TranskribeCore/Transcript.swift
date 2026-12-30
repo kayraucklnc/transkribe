@@ -125,10 +125,8 @@ public struct Transcript: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var summary: AISummary?
     public var chat: AIChat?
     public var recordingEndedAt: Date?
-    /// The quality setting the current text was produced with (nil = before qualities existed).
-    public var quality: TranscriptionQuality?
-    /// Transcribed quickly while recording; redone at this quality in the background (nil = nothing owed).
-    public var upgradeQuality: TranscriptionQuality?
+    /// When the user deleted the audio and kept the text.
+    public var audioDeletedAt: Date?
     /// Speakers linked to people the user knows.
     public var speakerPeople: [Int: UUID] = [:]
     /// Recordings that continue the same conversation share a thread.
@@ -161,8 +159,8 @@ public struct Transcript: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, createdAt, duration, language, tracks, segments, status, speakerNames, meSpeaker, summary, chat, quality, speakerPeople, threadID
-        case speakerVoiceprints, actionItems, recordingEndedAt, upgradeQuality
+        case id, title, createdAt, duration, language, tracks, segments, status, speakerNames, meSpeaker, summary, chat, speakerPeople, threadID
+        case speakerVoiceprints, actionItems, recordingEndedAt, audioDeletedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -180,13 +178,15 @@ public struct Transcript: Codable, Equatable, Hashable, Identifiable, Sendable {
         summary = try container.decodeIfPresent(AISummary.self, forKey: .summary)
         chat = try container.decodeIfPresent(AIChat.self, forKey: .chat)
         recordingEndedAt = try container.decodeIfPresent(Date.self, forKey: .recordingEndedAt)
-        quality = try container.decodeIfPresent(TranscriptionQuality.self, forKey: .quality)
-        upgradeQuality = try container.decodeIfPresent(TranscriptionQuality.self, forKey: .upgradeQuality)
+        audioDeletedAt = try container.decodeIfPresent(Date.self, forKey: .audioDeletedAt)
         speakerPeople = try container.decodeIfPresent([Int: UUID].self, forKey: .speakerPeople) ?? [:]
         threadID = try container.decodeIfPresent(UUID.self, forKey: .threadID)
         speakerVoiceprints = try container.decodeIfPresent([Int: [Float]].self, forKey: .speakerVoiceprints) ?? [:]
         actionItems = try container.decodeIfPresent([ActionItem].self, forKey: .actionItems)
     }
+
+    /// Whether there is anything to play or transcribe again.
+    public var hasAudio: Bool { audioDeletedAt == nil && !tracks.isEmpty }
 
     /// The user's own speaker: their explicit choice, or the microphone track of a Mic + System recording.
     public var resolvedMeSpeaker: Int? {
@@ -203,15 +203,6 @@ public struct Transcript: Codable, Equatable, Hashable, Identifiable, Sendable {
         let withCall = tracks.contains { $0.source == .microphone } && tracks.contains { $0.source == .system }
         guard withCall else { return [] }
         return Set(speakers.filter { !SpeakerID.isOnMicrophone($0) }).union([SpeakerID.me])
-    }
-
-    /// Whether a redo at a better quality may replace `old`. A pass that comes back with clearly less
-    /// text dropped speech (Whisper large-v3 skipped whole stretches of a Turkish call), so the
-    /// existing text is kept; removing a few repeated or made-up words stays within the margin.
-    public static func isUpgrade(_ new: [Segment], over old: [Segment]) -> Bool {
-        let before = old.reduce(0) { $0 + $1.text.count }
-        let after = new.reduce(0) { $0 + $1.text.count }
-        return before == 0 || Double(after) >= Double(before) * 0.9
     }
 
     /// Speakers in order of first appearance.

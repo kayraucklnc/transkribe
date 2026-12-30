@@ -105,7 +105,7 @@ struct BubbleView: View, Equatable {
             .contentShape(bubbleShape)
             .onTapGesture(count: 2) { isEditing = true }
             .onTapGesture { player.play(from: paragraph.start) }
-            .help("Click to play from \(TranscriptFormatter.timestamp(paragraph.start)) · double-click to fix the text")
+            .help("\(TranscriptFormatter.timestamp(paragraph.start)) · click to play from here · double-click to fix the text")
             .popover(isPresented: $isEditing, arrowEdge: .bottom) {
                 TextFixer(original: paragraph.text) { fixed in
                     isEditing = false
@@ -163,7 +163,7 @@ struct BubbleView: View, Equatable {
             .padding(.bottom, 6)
         }
         .buttonStyle(.plain)
-        .opacity(isHovered ? 1 : 0)
+        .opacity(isHovered ? 1 : 0.6)
         .animation(.easeOut(duration: 0.15), value: isHovered)
         .help("Play from here")
     }

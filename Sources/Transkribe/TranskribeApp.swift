@@ -28,6 +28,10 @@ struct TranskribeApp: App {
                 Button("Open…") { FileImport.presentOpenPanel(model: delegate.model) }
                     .keyboardShortcut("o")
             }
+            CommandGroup(after: .importExport) {
+                Button("Delete All Audio, Keep Text…") { delegate.model.askToDeleteAudio(of: delegate.model.conversationsWithAudio) }
+                    .disabled(delegate.model.conversationsWithAudio.isEmpty)
+            }
             CommandGroup(after: .pasteboard) {
                 Button("Copy Transcript") {
                     if let id = delegate.model.selection { delegate.model.copyText(of: id) }
@@ -79,7 +83,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
             dictation.installShortcut()
-            dictation.warmUp()
             if model.copilotSettings.intents { _ = ai }
             calls.start()
             reminders.start()

@@ -33,6 +33,16 @@ public struct KeychainStore: Sendable {
         return value
     }
 
+    /// Whether a secret is stored, without opening it. macOS ties a secret to the build that saved
+    /// it, so opening one from a new local build asks for the login password; looking doesn't.
+    public func contains(account: String) -> Bool {
+        var query = baseQuery(account: account)
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        if SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess { return true }
+        return legacyService.map { KeychainStore(service: $0, legacyService: nil).contains(account: account) } ?? false
+    }
+
     private func read(account: String) -> String? {
         var query = baseQuery(account: account)
         query[kSecReturnData as String] = true

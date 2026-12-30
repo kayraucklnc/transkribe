@@ -9,7 +9,7 @@ extension AppModel {
 
     /// Learns each speaker's voice in `id` and, for a new conversation, recognizes known people.
     func learnVoices(of id: Transcript.ID, recognize: Bool) async {
-        guard let transcript = transcript(id), transcript.status == .done, !transcript.segments.isEmpty else { return }
+        guard let transcript = transcript(id), transcript.hasAudio, transcript.status == .done, !transcript.segments.isEmpty else { return }
         var prints: [Int: [Float]] = [:]
         for speaker in transcript.speakers {
             guard let clips = try? await clips(of: speaker, in: transcript), !clips.isEmpty,
@@ -88,7 +88,7 @@ extension AppModel {
             try? await Task.sleep(for: .seconds(30))
             while let self, !Task.isCancelled {
                 guard let next = self.transcripts.first(where: {
-                    $0.status == .done && $0.speakerVoiceprints.isEmpty && !$0.segments.isEmpty && $0.speakers.count > 0
+                    $0.status == .done && $0.hasAudio && $0.speakerVoiceprints.isEmpty && !$0.segments.isEmpty && $0.speakers.count > 0
                 }) else { return }
                 if ResourceGovernor.currentPauseReason() != nil || self.isTranscribingSomething || self.isRecording {
                     try? await Task.sleep(for: .seconds(60))

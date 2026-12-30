@@ -12,7 +12,7 @@ public actor DiarizationEngine {
 
     private let modelsDirectory: URL
 
-    public init(modelsDirectory: URL = TranscriptionEngine.defaultModelsDirectory) {
+    public init(modelsDirectory: URL = ModelFiles.directory) {
         self.modelsDirectory = modelsDirectory
     }
 
@@ -59,7 +59,7 @@ public actor DiarizationEngine {
     }
 
     /// Sorts turns and renumbers speakers 1, 2, 3… by first appearance.
-    static func renumbered(_ turns: [SpeakerTurn]) -> [SpeakerTurn] {
+    public static func renumbered(_ turns: [SpeakerTurn]) -> [SpeakerTurn] {
         var mapping: [Int: Int] = [:]
         return turns.sorted { $0.start < $1.start }.map { turn in
             let id = mapping[turn.speaker] ?? {
@@ -110,10 +110,11 @@ public final class DiarizationStream: @unchecked Sendable {
     }
 
     /// Every turn the model found, quiet voices included, with the model's own speaker slots.
-    public func rawTurns() -> [SpeakerTurn] {
+    /// `includingTentative` adds the last second or so, which may still change.
+    public func rawTurns(includingTentative: Bool = false) -> [SpeakerTurn] {
         lock.withLock {
             diarizer.timeline.speakers.values.flatMap { speaker in
-                speaker.finalizedSegments.map {
+                (speaker.finalizedSegments + (includingTentative ? speaker.tentativeSegments : [])).map {
                     SpeakerTurn(start: TimeInterval($0.startTime), end: TimeInterval($0.endTime), speaker: $0.speakerIndex)
                 }
             }
